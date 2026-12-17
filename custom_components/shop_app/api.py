@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from http.cookies import SimpleCookie
@@ -18,7 +19,10 @@ from yarl import URL
 
 from .const import (
     BASE_URL,
+    CARRIERS_CACHE_SECONDS,
+    CARRIERS_URL,
     DEFAULT_USER_AGENT,
+    DELIVERY_ADD_URL,
     DELIVERY_DATA_URL,
     MAX_ACTIVE_PAGES,
     MAX_DETAIL_FETCHES,
@@ -44,6 +48,34 @@ class ShopAuthError(ShopError):
 
 class ShopApiError(ShopError):
     """Unexpected response from shop.com."""
+
+
+class ShopUserError(ShopError):
+    """shop.com refused the request (e.g. a tracking number it can't use)."""
+
+
+def match_carrier(
+    carriers: list[dict[str, Any]], text: str
+) -> tuple[dict[str, Any] | None, list[str]]:
+    """Find a carrier by Shop id ("dpd_uk") or exact name ("DPD UK").
+
+    Returns ``(carrier, suggestions)``: the carrier when exactly one matches,
+    otherwise None and up to five names that contain the text.
+    """
+    wanted = " ".join(text.split()).casefold()
+    if not wanted:
+        return None, []
+    for key in ("id", "name"):
+        hits = [c for c in carriers if str(c.get(key, "")).casefold() == wanted]
+        if len(hits) == 1:
+            return hits[0], []
+    close = [
+        f"{c.get('name')} ({c.get('id')})"
+        for c in carriers
+        if wanted in str(c.get("name", "")).casefold()
+        or wanted in str(c.get("id", "")).casefold()
+    ]
+    return None, close[:5]
 
 
 # ---------------------------------------------------------------------------
@@ -417,6 +449,8 @@ class ShopClient:
         """`session` must have its own CookieJar (it will hold Shop's cookies)."""
         self._session = session
         self._user_agent = user_agent or DEFAULT_USER_AGENT
+        self._carriers: list[dict[str, Any]] = []
+        self._carriers_at = 0.0
         cookies = parse_cookie_header(cookie_header)
         if not cookies:
             raise ShopAuthError("No cookies found in the pasted value")
@@ -519,6 +553,56 @@ class ShopClient:
             if isinstance(delivery, dict):
                 return delivery
         return None
+
+    async def _post_json(self, url: str, body: dict[str, Any]) -> dict[str, Any]:
+        resp = await self._request(
+            "POST", url, referer=f"{BASE_URL}/orders", json_body=body
+        )
+        try:
+            data = await resp.json(content_type=None)
+        except (ValueError, aiohttp.ContentTypeError) as err:
+            raise ShopApiError(f"{url} did not return JSON") from err
+        if not isinstance(data, dict):
+            raise ShopApiError(f"Unexpected response from {url}")
+        if data.get("error") == "UNAUTHORIZED":
+            raise ShopAuthError("Session expired")
+        return data
+
+    async def async_carriers(self) -> list[dict[str, Any]]:
+        """Shop's carrier list: ``id``, ``name``, ``requiresPostalCodeForTracking``…"""
+        if self._carriers and time.monotonic() - self._carriers_at < CARRIERS_CACHE_SECONDS:
+            return self._carriers
+        data = await self._post_json(CARRIERS_URL, {})
+        if data.get("error"):
+            raise ShopApiError(f"Carriers endpoint error: {data['error']}")
+        carriers = [
+            c for c in (data.get("carriers") or []) if isinstance(c, dict) and c.get("id")
+        ]
+        if not carriers:
+            raise ShopApiError("Shop returned no carriers")
+        self._carriers, self._carriers_at = carriers, time.monotonic()
+        return carriers
+
+    async def async_add_delivery(
+        self, tracking_code: str, carrier_id: str, name: str
+    ) -> str | None:
+        """Add a parcel to the account, like shop.com's "Add order manually".
+
+        Returns the new delivery id.
+        """
+        data = await self._post_json(
+            DELIVERY_ADD_URL,
+            {"trackingCode": tracking_code, "carrier": carrier_id, "name": name},
+        )
+        errors = [
+            str(e.get("message") or e) if isinstance(e, dict) else str(e)
+            for e in (data.get("userErrors") or [])
+        ]
+        if errors:
+            raise ShopUserError("; ".join(errors))
+        if data.get("error"):
+            raise ShopApiError(f"Add delivery error: {data['error']}")
+        return data.get("deliveryId")
 
     async def async_fetch(self) -> ShopData:
         """One full refresh: active parcels (with tracking detail) + recent ones."""

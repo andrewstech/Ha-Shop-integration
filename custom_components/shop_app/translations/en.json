@@ -58,6 +58,28 @@
           "description": "Only refresh this account. Leave empty to refresh all Shop accounts."
         }
       }
+    },
+    "add_parcel": {
+      "name": "Add parcel",
+      "description": "Add a parcel to your Shop account by tracking number, like shop.com's “Add order manually”.",
+      "fields": {
+        "tracking_number": {
+          "name": "Tracking number",
+          "description": "The carrier's tracking number."
+        },
+        "carrier": {
+          "name": "Carrier",
+          "description": "Start typing to search Shop's carriers (common UK ones are first), or enter any carrier name or id Shop knows."
+        },
+        "name": {
+          "name": "Name",
+          "description": "What to call the parcel in Shop. Defaults to the tracking number."
+        },
+        "config_entry_id": {
+          "name": "Shop account",
+          "description": "Which Shop account to add it to. Only needed if you have more than one."
+        }
+      }
     }
   },
   "entity": {

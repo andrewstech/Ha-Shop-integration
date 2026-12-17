@@ -130,6 +130,29 @@ minutes (default 30). The integration reloads with the new interval when you sav
 Requests less than 30 s apart are merged into one, so a stuck button or a looping
 automation can't hammer Shop.
 
+## Adding a parcel
+
+The **`shop_app.add_parcel`** action adds a parcel to your Shop account by
+tracking number, the same as **Add order manually** on shop.com. Shop then
+tracks it and it shows up in the sensors and on the card.
+
+```yaml
+action: shop_app.add_parcel
+data:
+  tracking_number: "15501472380294"
+  carrier: DPD UK        # Shop's carrier name or id (dpd_uk, hermes_uk, royal_mail…)
+  name: Fat butcher      # optional, defaults to the tracking number
+```
+
+In the action editor the carrier field lists all of Shop's carriers (common UK
+ones first) and filters as you type. The list is a snapshot of Shop's carriers,
+so you can still type the name or id of one added since. It must match one of Shop's ~1,300 carriers
+by its exact name or id; if it doesn't, the error suggests close matches. Note that "DPD" is DPD's
+international service and "DPD UK" is the UK one; Evri is listed as "Evri"
+(`hermes_uk`). Carriers that need a postcode to track aren't supported yet.
+The action returns the new `delivery_id`, so a script can use
+`response_variable` to read it.
+
 ## License
 
 The code is MIT licensed. "Shop", "Shopify" and the Shop logo used as this
