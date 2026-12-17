@@ -71,8 +71,27 @@ parcels. Parcel lists are kept out of the recorder so they don't bloat history.
 Each active parcel for which Shop reports a position (a live carrier location, a
 pickup point, or a tracking event with coordinates) becomes a `geo_location`
 entity with source `shop_app`. Pins show on any map card with
-`geo_location_sources: [shop_app]` and disappear when the parcel arrives. Not every
-carrier gives Shop coordinates, so some parcels never get a pin.
+`geo_location_sources: [shop_app]` and disappear when the parcel arrives.
+
+Not every carrier gives Shop coordinates. When there are none, the integration
+looks for a place in the newest tracking event that names one: the event's
+location (`Coalville, England, GB`) or the message itself (*Out for delivery
+Coalville*, *Parcel arrived at disruption centre Hinckley*). It looks that place
+up with [OpenStreetMap Nominatim](https://nominatim.org/) and drops the pin
+there. These pins are only a town-level guess: they have the attribute
+`approximate: true` and a question-mark marker icon. Places in plain messages
+are searched within your Home Assistant country. Each place is looked up once
+and remembered, at most one request a second. Turn this off under
+**Settings → Devices & services → Shop → Configure → Approximate map pins**.
+
+In the map card's visual editor, enter the source as `shop_app` with no brackets.
+In YAML:
+
+```yaml
+type: map
+geo_location_sources:
+  - shop_app
+```
 
 ## Shop parcels card
 

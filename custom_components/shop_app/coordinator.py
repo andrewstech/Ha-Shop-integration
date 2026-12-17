@@ -13,9 +13,12 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from homeassistant.util import dt as dt_util
 
 from .api import ShopAuthError, ShopClient, ShopData, ShopError
+from .geocode import get_geocoder
 from .const import (
+    CONF_APPROXIMATE_LOCATIONS,
     CONF_COOKIE,
     CONF_SCAN_INTERVAL,
+    DEFAULT_APPROXIMATE_LOCATIONS,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
     MANUAL_REFRESH_COOLDOWN,
@@ -49,6 +52,8 @@ class ShopCoordinator(DataUpdateCoordinator[ShopData]):
         )
         self.client = client
         self.last_success: datetime | None = None
+        # The approximate-locations setting the last update ran with.
+        self.approximate_used: bool | None = None
 
     async def _async_update_data(self) -> ShopData:
         try:
@@ -60,7 +65,46 @@ class ShopCoordinator(DataUpdateCoordinator[ShopData]):
         finally:
             self._persist_cookies()
         self.last_success = dt_util.utcnow()
+        self.approximate_used = self.approximate_locations
+        if self.approximate_used:
+            await self._async_approximate_locations(data)
         return data
+
+    @property
+    def approximate_locations(self) -> bool:
+        """Whether to guess map pins from place names in tracking text."""
+        return self.config_entry.options.get(
+            CONF_APPROXIMATE_LOCATIONS, DEFAULT_APPROXIMATE_LOCATIONS
+        )
+
+    async def _async_approximate_locations(self, data: ShopData) -> None:
+        """Pin parcels with no coordinates at the place their tracking names.
+
+        Best effort: a failed or empty lookup just leaves the parcel off the map.
+        """
+        country = self.hass.config.country
+        wanted = [
+            p for p in data.active if p.latitude is None and p.place_query
+        ]
+        if not wanted:
+            return
+
+        def _key(p):
+            return (p.place_query, None if p.place_has_country else country)
+
+        try:
+            found = await get_geocoder(self.hass).async_lookup_many(
+                [_key(p) for p in wanted]
+            )
+        except Exception:  # noqa: BLE001 - never let a map pin break the update
+            _LOGGER.exception("Approximate location lookup failed")
+            return
+        for parcel in wanted:
+            coord = found.get(_key(parcel))
+            if coord:
+                parcel.latitude, parcel.longitude = coord
+                parcel.location_name = parcel.place_query
+                parcel.location_approximate = True
 
     def _persist_cookies(self) -> None:
         cookie = self.client.export_cookies()

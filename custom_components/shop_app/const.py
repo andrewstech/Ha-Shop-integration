@@ -12,10 +12,12 @@ DELIVERY_DATA_URL = BASE_URL + "/deliveries/{delivery_id}.data"
 CONF_COOKIE = "cookie"
 CONF_USER_AGENT = "user_agent"
 CONF_SCAN_INTERVAL = "scan_interval"
+CONF_APPROXIMATE_LOCATIONS = "approximate_locations"
 
 DEFAULT_SCAN_INTERVAL = 30  # minutes
 MIN_SCAN_INTERVAL = 10  # minutes
 MAX_SCAN_INTERVAL = 1440  # minutes (once a day)
+DEFAULT_APPROXIMATE_LOCATIONS = True
 # Manual refreshes closer together than this are merged (seconds).
 MANUAL_REFRESH_COOLDOWN = 30
 
@@ -39,7 +41,7 @@ MAX_EVENTS = 15
 # The parcels card, served by the integration itself.
 CARD_FILENAME = "shop-parcels-card.js"
 CARD_URL_PATH = f"/{DOMAIN}_static/{CARD_FILENAME}"
-CARD_VERSION = "0.3.0"
+CARD_VERSION = "0.4.0"
 
 # Progress step kinds seen on shop.com.
 STEP_PREPARING = "PREPARING"
@@ -47,3 +49,14 @@ STEP_LABEL_CREATED = "LABEL_CREATED"
 STEP_IN_TRANSIT = "IN_TRANSIT"
 STEP_OUT_FOR_DELIVERY = "OUT_FOR_DELIVERY"
 STEP_COMPLETE = "COMPLETE"
+
+# Rough map pins from place names in tracking text (OpenStreetMap Nominatim).
+GEOCODE_URL = "https://nominatim.openstreetmap.org/search"
+GEOCODE_USER_AGENT = (
+    "HomeAssistant-Shop-integration "
+    "(+https://github.com/andrewstech/Home-Assistant-Shop-integration)"
+)
+# New places looked up per refresh (Nominatim allows one request a second).
+GEOCODE_MAX_PER_REFRESH = 5
+# Places remembered between restarts.
+GEOCODE_CACHE_SIZE = 500
