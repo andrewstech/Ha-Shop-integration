@@ -36,12 +36,14 @@
     "step": {
       "init": {
         "title": "Shop options",
-        "description": "How often Home Assistant checks Shop for parcel updates. Use the Refresh button, the `shop_app.refresh` action or the refresh icon on the Shop parcels card to check right away.",
+        "description": "How often Home Assistant checks Shop for parcel updates, and whether to guess map pins. Use the Refresh button, the `shop_app.refresh` action or the refresh icon on the Shop parcels card to check right away.",
         "data": {
-          "scan_interval": "Check every"
+          "scan_interval": "Check every",
+          "approximate_locations": "Approximate map pins"
         },
         "data_description": {
-          "scan_interval": "Minutes between automatic checks (10–1440). Checking very often may get your Shop session flagged; 15–60 is a sensible range."
+          "scan_interval": "Minutes between automatic checks (10–1440). Checking very often may get your Shop session flagged; 15–60 is a sensible range.",
+          "approximate_locations": "When a carrier gives no coordinates, place the parcel at the town or depot named in its tracking (e.g. “Out for delivery Coalville”). Place names are looked up with OpenStreetMap, so this is only a rough guess."
         }
       }
     }

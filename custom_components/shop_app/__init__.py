@@ -106,3 +106,8 @@ async def _async_options_updated(hass: HomeAssistant, entry: ShopConfigEntry) ->
         coordinator.update_interval.total_seconds() != minutes * 60
     ):
         await hass.config_entries.async_reload(entry.entry_id)
+        return
+    approximate = coordinator.approximate_locations
+    if approximate != coordinator.approximate_used:
+        # Add or drop the guessed pins now rather than at the next poll.
+        await coordinator.async_request_refresh()
