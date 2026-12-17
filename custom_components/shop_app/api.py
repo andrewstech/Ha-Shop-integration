@@ -27,6 +27,7 @@ from .const import (
     RECENT_PAGES,
     USER_URL,
 )
+from .places import place_hint
 from .contract import extract_eta_window, tracking_fetch_candidates
 
 _LOGGER = logging.getLogger(__name__)
@@ -119,7 +120,7 @@ def decode_turbo_stream(text: str) -> Any:
             if raw and isinstance(raw[0], str):
                 tag = raw[0]
                 if tag == "D":  # Date (ms since epoch)
-                    result: Any = datetime.fromtimestamp(raw[1] / 1000).isoformat()
+                    result: Any = datetime.fromtimestamp(raw[1] / 1000, tz=timezone.utc).isoformat()
                 elif tag in ("P", "Z", "Y", "R", "E", "W"):  # promise/symbol/etc.
                     result = None
                 elif tag in ("S", "M"):  # Set / Map
@@ -173,6 +174,11 @@ class Parcel:
     latitude: float | None = None
     longitude: float | None = None
     location_name: str | None = None
+    # True when latitude/longitude were guessed from a place name in the text.
+    location_approximate: bool = False
+    # Place named in the newest tracking event that mentions one, for geocoding.
+    place_query: str | None = None
+    place_has_country: bool = False
     # Contract-only. Kept off as_dict() so the parcels card payload stays put.
     item_titles: list[str] = field(default_factory=list)
     pickup_point: str | None = None
@@ -192,9 +198,11 @@ class Parcel:
         if not self.delivered_at:
             return None
         try:
-            return datetime.fromisoformat(self.delivered_at.replace("Z", "+00:00"))
+            when = datetime.fromisoformat(self.delivered_at.replace("Z", "+00:00"))
         except ValueError:
             return None
+        # Timestamp sensors need an aware datetime; treat a bare one as UTC.
+        return when if when.tzinfo else when.replace(tzinfo=timezone.utc)
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -222,6 +230,7 @@ class Parcel:
             "latitude": self.latitude,
             "longitude": self.longitude,
             "location_name": self.location_name,
+            "location_approximate": self.location_approximate,
             "url": self.url,
         }
 
@@ -706,6 +715,10 @@ class ShopClient:
                     detail.get("mapPickupLocation"),
                     detail.get("pickupLocation"),
                 )
+            if parcel.latitude is None:
+                hint = place_hint(parcel.events)
+                if hint:
+                    parcel.place_query, parcel.place_has_country = hint
             absorb_contract_detail(parcel, detail)
 
         # Delivered history is not in the active detail cap. Fetch tracking for

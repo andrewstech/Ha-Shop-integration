@@ -18,6 +18,7 @@ from homeassistant.config_entries import (
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_create_clientsession
 from homeassistant.helpers.selector import (
+    BooleanSelector,
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
@@ -28,9 +29,11 @@ from homeassistant.helpers.selector import (
 from .api import ShopApiError, ShopAuthError, ShopClient
 from .const import (
     BASE_URL,
+    CONF_APPROXIMATE_LOCATIONS,
     CONF_COOKIE,
     CONF_SCAN_INTERVAL,
     CONF_USER_AGENT,
+    DEFAULT_APPROXIMATE_LOCATIONS,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
     MAX_SCAN_INTERVAL,
@@ -147,17 +150,27 @@ class ShopConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class ShopOptionsFlow(OptionsFlow):
-    """Polling interval."""
+    """Polling interval and approximate map pins."""
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         if user_input is not None:
             return self.async_create_entry(
-                data={CONF_SCAN_INTERVAL: int(user_input[CONF_SCAN_INTERVAL])}
+                data={
+                    CONF_SCAN_INTERVAL: int(user_input[CONF_SCAN_INTERVAL]),
+                    CONF_APPROXIMATE_LOCATIONS: bool(
+                        user_input.get(
+                            CONF_APPROXIMATE_LOCATIONS, DEFAULT_APPROXIMATE_LOCATIONS
+                        )
+                    ),
+                }
             )
         current = self.config_entry.options.get(
             CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL
+        )
+        approximate = self.config_entry.options.get(
+            CONF_APPROXIMATE_LOCATIONS, DEFAULT_APPROXIMATE_LOCATIONS
         )
         return self.async_show_form(
             step_id="init",
@@ -171,7 +184,10 @@ class ShopOptionsFlow(OptionsFlow):
                             unit_of_measurement="min",
                             mode=NumberSelectorMode.BOX,
                         )
-                    )
+                    ),
+                    vol.Required(
+                        CONF_APPROXIMATE_LOCATIONS, default=approximate
+                    ): BooleanSelector(),
                 }
             ),
         )

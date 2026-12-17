@@ -64,6 +64,11 @@ class ShopParcelPin(GeolocationEvent):
     def _apply(self, parcel: Parcel) -> None:
         self._parcel = parcel
         self._attr_name = parcel.name
+        self._attr_icon = (
+            "mdi:map-marker-question-outline"
+            if parcel.location_approximate
+            else "mdi:package-variant-closed"
+        )
         self._attr_latitude = parcel.latitude
         self._attr_longitude = parcel.longitude
         home = (self.hass or self._coordinator.hass).config
@@ -91,5 +96,6 @@ class ShopParcelPin(GeolocationEvent):
             "eta": p.eta,
             "tracking_code": p.tracking_code,
             "location_name": p.location_name,
+            "approximate": p.location_approximate,
             "url": p.url,
         }
