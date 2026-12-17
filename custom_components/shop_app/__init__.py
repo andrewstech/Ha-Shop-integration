@@ -12,14 +12,22 @@ from aiohttp import CookieJar
 from homeassistant.components.frontend import add_extra_js_url
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.const import ATTR_CONFIG_ENTRY_ID, Platform
-from homeassistant.core import HomeAssistant, ServiceCall
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.core import (
+    HomeAssistant,
+    ServiceCall,
+    ServiceResponse,
+    SupportsResponse,
+)
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_create_clientsession
 from homeassistant.helpers.typing import ConfigType
 
-from .api import ShopClient
+from .api import ShopAuthError, ShopClient, ShopError, ShopUserError, match_carrier
 from .const import (
+    ATTR_CARRIER,
+    ATTR_NAME,
+    ATTR_TRACKING_NUMBER,
     CARD_FILENAME,
     CARD_URL_PATH,
     CARD_VERSION,
@@ -28,6 +36,7 @@ from .const import (
     CONF_USER_AGENT,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
+    SERVICE_ADD_PARCEL,
     SERVICE_REFRESH,
 )
 from .coordinator import ShopConfigEntry, ShopCoordinator
@@ -69,6 +78,81 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         schema=vol.Schema(
             {vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string}
         ),
+    )
+
+    async def _add_parcel(call: ServiceCall) -> ServiceResponse:
+        entries = hass.config_entries.async_loaded_entries(DOMAIN)
+        wanted = call.data.get(ATTR_CONFIG_ENTRY_ID)
+        if wanted:
+            entries = [e for e in entries if e.entry_id == wanted]
+        if not entries:
+            raise ServiceValidationError("No loaded Shop account matches")
+        if len(entries) > 1:
+            raise ServiceValidationError(
+                "More than one Shop account is set up: choose one with config_entry_id"
+            )
+        entry = entries[0]
+        coordinator = entry.runtime_data
+        client = coordinator.client
+        tracking = "".join(call.data[ATTR_TRACKING_NUMBER].split())
+        if not tracking:
+            raise ServiceValidationError("The tracking number is empty")
+
+        try:
+            carriers = await client.async_carriers()
+        except ShopAuthError as err:
+            entry.async_start_reauth(hass)
+            raise HomeAssistantError(
+                "Shop session expired; re-authenticate the integration"
+            ) from err
+        except ShopError as err:
+            raise HomeAssistantError(f"Could not load Shop's carriers: {err}") from err
+        carrier, suggestions = match_carrier(carriers, call.data[ATTR_CARRIER])
+        if carrier is None:
+            hint = f" Did you mean: {', '.join(suggestions)}?" if suggestions else ""
+            raise ServiceValidationError(
+                f"Shop has no carrier called {call.data[ATTR_CARRIER]!r}.{hint}"
+            )
+        if carrier.get("requiresPostalCodeForTracking"):
+            raise ServiceValidationError(
+                f"Shop needs a postcode to track {carrier['name']} parcels, which this "
+                "action can't send yet. Add it on shop.com instead."
+            )
+
+        name = (call.data.get(ATTR_NAME) or "").strip() or tracking
+        try:
+            delivery_id = await client.async_add_delivery(tracking, carrier["id"], name)
+        except ShopUserError as err:
+            raise ServiceValidationError(f"Shop refused the parcel: {err}") from err
+        except ShopAuthError as err:
+            entry.async_start_reauth(hass)
+            raise HomeAssistantError(
+                "Shop session expired; re-authenticate the integration"
+            ) from err
+        except ShopError as err:
+            raise HomeAssistantError(f"Could not add the parcel: {err}") from err
+
+        await coordinator.async_request_refresh()
+        return {
+            "delivery_id": delivery_id,
+            "carrier_id": carrier["id"],
+            "carrier": carrier.get("name"),
+            "name": name,
+        }
+
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_ADD_PARCEL,
+        _add_parcel,
+        schema=vol.Schema(
+            {
+                vol.Required(ATTR_TRACKING_NUMBER): cv.string,
+                vol.Required(ATTR_CARRIER): cv.string,
+                vol.Optional(ATTR_NAME): cv.string,
+                vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
+            }
+        ),
+        supports_response=SupportsResponse.OPTIONAL,
     )
     return True
 
