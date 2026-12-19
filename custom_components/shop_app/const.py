@@ -58,6 +58,15 @@ STEP_LABEL_CREATED = "LABEL_CREATED"
 STEP_IN_TRANSIT = "IN_TRANSIT"
 STEP_OUT_FOR_DELIVERY = "OUT_FOR_DELIVERY"
 STEP_COMPLETE = "COMPLETE"
+# Live deliveries use this step kind. It is not one of the five progress steps.
+STEP_READY_FOR_PICKUP = "READY_FOR_PICKUP"
+
+# Carrier label when Shop has no courier. The aggregator dedupes on it.
+SHOP_CARRIER = "Shop"
+# How long a delivered parcel stays on the contract delivered sensor.
+# Fixed for now; 7 days matches the parcel-suite default.
+DELIVERED_RETENTION_DAYS = 7
+CONTENTS_MAX_LEN = 120
 
 # Rough map pins from place names in tracking text (OpenStreetMap Nominatim).
 GEOCODE_URL = "https://nominatim.openstreetmap.org/search"
