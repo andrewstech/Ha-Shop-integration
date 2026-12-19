@@ -63,7 +63,7 @@ STEP_COMPLETE = "COMPLETE"
 GEOCODE_URL = "https://nominatim.openstreetmap.org/search"
 GEOCODE_USER_AGENT = (
     "HomeAssistant-Shop-integration "
-    "(+https://github.com/andrewstech/Home-Assistant-Shop-integration)"
+    "(+https://github.com/andrewstech/Ha-Shop-integration)"
 )
 # New places looked up per refresh (Nominatim allows one request a second).
 GEOCODE_MAX_PER_REFRESH = 5
