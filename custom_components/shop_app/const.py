@@ -10,7 +10,6 @@ USER_URL = f"{BASE_URL}/web/api/user"
 DELIVERY_DATA_URL = BASE_URL + "/deliveries/{delivery_id}.data"
 # Used by shop.com's "Add order manually" form.
 DELIVERY_ADD_URL = f"{BASE_URL}/web/api/delivery/add"
-CARRIERS_URL = f"{BASE_URL}/web/api/delivery/carriers"
 
 CONF_COOKIE = "cookie"
 CONF_USER_AGENT = "user_agent"
@@ -29,8 +28,7 @@ SERVICE_ADD_PARCEL = "add_parcel"
 ATTR_TRACKING_NUMBER = "tracking_number"
 ATTR_CARRIER = "carrier"
 ATTR_NAME = "name"
-# Shop's carrier list (~1,300 entries) changes rarely; refetch at most this often.
-CARRIERS_CACHE_SECONDS = 24 * 3600
+ATTR_POSTAL_CODE = "postal_code"
 
 # Shop sessions come from a real browser login, so present as a browser.
 DEFAULT_USER_AGENT = (
@@ -50,7 +48,7 @@ MAX_EVENTS = 15
 # The parcels card, served by the integration itself.
 CARD_FILENAME = "shop-parcels-card.js"
 CARD_URL_PATH = f"/{DOMAIN}_static/{CARD_FILENAME}"
-CARD_VERSION = "0.4.0"
+CARD_VERSION = "0.4.1"
 
 # Progress step kinds seen on shop.com.
 STEP_PREPARING = "PREPARING"

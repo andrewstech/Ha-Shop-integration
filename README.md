@@ -113,6 +113,7 @@ Each parcel shows its image or carrier, a status badge, a 5-step progress bar, t
 ETA and latest event. **Tracking details** opens the tracking number (tap to copy),
 links to the carrier and to Shop, a map-pin button, and the full event timeline. The
 header shows "Updated N min ago · checks every N min" and a refresh button.
+The card includes parcel search and sorting by name, ETA or carrier.
 
 After updating, hard-refresh the browser (Ctrl+F5) if the card looks out of date.
 
@@ -142,16 +143,31 @@ data:
   tracking_number: "15501472380294"
   carrier: DPD UK        # Shop's carrier name or id (dpd_uk, hermes_uk, royal_mail…)
   name: Fat butcher      # optional, defaults to the tracking number
+  postal_code: "SW1A 1AA" # optional, for carriers that require one
 ```
 
-In the action editor the carrier field lists all of Shop's carriers (common UK
+In the action editor the carrier field lists the supplied snapshot of Shop's carriers (common UK
 ones first) and filters as you type. The list is a snapshot of Shop's carriers,
-so you can still type the name or id of one added since. It must match one of Shop's ~1,300 carriers
-by its exact name or id; if it doesn't, the error suggests close matches. Note that "DPD" is DPD's
-international service and "DPD UK" is the UK one; Evri is listed as "Evri"
-(`hermes_uk`). Carriers that need a postcode to track aren't supported yet.
+so it may not include a carrier added after the snapshot. It must match one of
+the ~1,200 listed carriers by its exact name or id; if it doesn't, the error suggests
+close matches. Note that "DPD" is DPD's international service and "DPD UK" is
+the UK one; Evri is listed as "Evri" (`hermes_uk`). For carriers that require
+a postcode, provide `postal_code`.
 The action returns the new `delivery_id`, so a script can use
 `response_variable` to read it.
+
+## Parcel events
+
+The integration fires these account-scoped events after polling:
+
+- `shop_app_parcel_added`
+- `shop_app_parcel_status_changed`
+- `shop_app_parcel_out_for_delivery`
+- `shop_app_parcel_delivered`
+- `shop_app_parcel_problem`
+
+Event data includes `config_entry_id`, `account`, and the complete parcel data.
+Status-change events also include `previous_status` and `previous_step`.
 
 ## License
 

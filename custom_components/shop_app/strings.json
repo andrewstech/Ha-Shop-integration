@@ -75,6 +75,10 @@
           "name": "Name",
           "description": "What to call the parcel in Shop. Defaults to the tracking number."
         },
+        "postal_code": {
+          "name": "Postal code",
+          "description": "Required by some carriers to locate the parcel."
+        },
         "config_entry_id": {
           "name": "Shop account",
           "description": "Which Shop account to add it to. Only needed if you have more than one."

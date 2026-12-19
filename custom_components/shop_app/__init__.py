@@ -23,10 +23,19 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_create_clientsession
 from homeassistant.helpers.typing import ConfigType
 
-from .api import ShopAuthError, ShopClient, ShopError, ShopUserError, match_carrier
+from .api import (
+    ShopAuthError,
+    ShopClient,
+    ShopError,
+    ShopTrackerExists,
+    ShopUserError,
+    match_carrier,
+)
+from .carrier_data import CARRIERS
 from .const import (
     ATTR_CARRIER,
     ATTR_NAME,
+    ATTR_POSTAL_CODE,
     ATTR_TRACKING_NUMBER,
     CARD_FILENAME,
     CARD_URL_PATH,
@@ -98,30 +107,23 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         if not tracking:
             raise ServiceValidationError("The tracking number is empty")
 
-        try:
-            carriers = await client.async_carriers()
-        except ShopAuthError as err:
-            entry.async_start_reauth(hass)
-            raise HomeAssistantError(
-                "Shop session expired; re-authenticate the integration"
-            ) from err
-        except ShopError as err:
-            raise HomeAssistantError(f"Could not load Shop's carriers: {err}") from err
-        carrier, suggestions = match_carrier(carriers, call.data[ATTR_CARRIER])
+        carrier, suggestions = match_carrier(CARRIERS, call.data[ATTR_CARRIER])
         if carrier is None:
             hint = f" Did you mean: {', '.join(suggestions)}?" if suggestions else ""
             raise ServiceValidationError(
                 f"Shop has no carrier called {call.data[ATTR_CARRIER]!r}.{hint}"
             )
-        if carrier.get("requiresPostalCodeForTracking"):
-            raise ServiceValidationError(
-                f"Shop needs a postcode to track {carrier['name']} parcels, which this "
-                "action can't send yet. Add it on shop.com instead."
-            )
-
         name = (call.data.get(ATTR_NAME) or "").strip() or tracking
+        postal_code = (call.data.get(ATTR_POSTAL_CODE) or "").strip() or None
         try:
-            delivery_id = await client.async_add_delivery(tracking, carrier["id"], name)
+            delivery_id = await client.async_add_delivery(
+                tracking, carrier["id"], name, postal_code
+            )
+        except ShopTrackerExists as err:
+            raise ServiceValidationError(
+                f"Shop already has a parcel with tracking number {tracking} on your "
+                "account. It may be delivered or in your order archive on shop.com."
+            ) from err
         except ShopUserError as err:
             raise ServiceValidationError(f"Shop refused the parcel: {err}") from err
         except ShopAuthError as err:
@@ -138,6 +140,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             "carrier_id": carrier["id"],
             "carrier": carrier.get("name"),
             "name": name,
+            "postal_code": postal_code,
         }
 
     hass.services.async_register(
@@ -149,6 +152,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
                 vol.Required(ATTR_TRACKING_NUMBER): cv.string,
                 vol.Required(ATTR_CARRIER): cv.string,
                 vol.Optional(ATTR_NAME): cv.string,
+                vol.Optional(ATTR_POSTAL_CODE): cv.string,
                 vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
             }
         ),

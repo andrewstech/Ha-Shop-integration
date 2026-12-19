@@ -11,7 +11,7 @@
  *   max_recent: 10
  */
 
-const CARD_VERSION = "0.3.0";
+const CARD_VERSION = "0.4.0";
 const STEPS = ["PREPARING", "LABEL_CREATED", "IN_TRANSIT", "OUT_FOR_DELIVERY", "COMPLETE"];
 const STEP_LABELS = {
   PREPARING: "Preparing",
@@ -47,6 +47,8 @@ class ShopParcelsCard extends HTMLElement {
     super();
     this._tab = "active";
     this._open = new Set();
+    this._search = "";
+    this._sort = "default";
     this._last = {};
     this.attachShadow({ mode: "open" });
   }
@@ -72,6 +74,7 @@ class ShopParcelsCard extends HTMLElement {
             { name: "show_recent", selector: { boolean: {} } },
             { name: "show_refresh", selector: { boolean: {} } },
             { name: "max_recent", selector: { number: { min: 1, max: 30, mode: "box" } } },
+            { name: "sort", selector: { select: { options: ["default", "name", "eta", "carrier"] } } },
           ],
         },
       ],
@@ -84,13 +87,15 @@ class ShopParcelsCard extends HTMLElement {
           show_recent: "Show recent tab",
           show_refresh: "Show refresh button",
           max_recent: "Recent parcels to show",
+          sort: "Parcel order",
         })[s.name],
     };
   }
 
   setConfig(config) {
     if (!config || !config.entity) throw new Error("Set `entity` to the Shop 'Active parcels' sensor");
-    this._config = { title: "Parcels", show_map: true, show_recent: true, show_refresh: true, max_recent: 10, ...config };
+    this._config = { title: "Parcels", show_map: true, show_recent: true, show_refresh: true, max_recent: 10, sort: "default", ...config };
+    this._sort = this._config.sort;
     if (!this._config.recent_entity && this._config.entity.endsWith("_active_parcels")) {
       this._config.recent_entity = this._config.entity.replace(/_active_parcels$/, "_recent_parcels");
     }
@@ -140,6 +145,15 @@ class ShopParcelsCard extends HTMLElement {
           </div>
         </div>
         <div class="map" hidden></div>
+        <div class="controls">
+          <label class="search"><ha-icon icon="mdi:magnify"></ha-icon><input type="search" placeholder="Search parcels" aria-label="Search parcels"></label>
+          <select class="sort" aria-label="Sort parcels">
+            <option value="default">Original order</option>
+            <option value="name">Name</option>
+            <option value="eta">ETA</option>
+            <option value="carrier">Carrier</option>
+          </select>
+        </div>
         <div class="list"></div>
       </ha-card>`;
     const root = this.shadowRoot;
@@ -156,6 +170,17 @@ class ShopParcelsCard extends HTMLElement {
       if (!d) return;
       d.open ? this._open.add(d.dataset.id) : this._open.delete(d.dataset.id);
     }, true);
+    const search = root.querySelector(".search input");
+    search.addEventListener("input", () => {
+      this._search = search.value.trim().toLowerCase();
+      this._render();
+    });
+    const sort = root.querySelector(".sort");
+    sort.value = this._sort;
+    sort.addEventListener("change", () => {
+      this._sort = sort.value;
+      this._render();
+    });
     this._map = undefined;
     this._mapPromise = undefined;
   }
@@ -271,10 +296,33 @@ class ShopParcelsCard extends HTMLElement {
       list.innerHTML = `<div class="empty warn">Shop is unavailable. Check the integration (the session may need a new cookie).</div>`;
       return;
     }
-    const items = this._tab === "recent" ? recent : active;
+    let items = this._tab === "recent" ? recent : active;
+    if (this._search) {
+      items = items.filter((p) => [
+        p.name,
+        p.seller,
+        p.carrier,
+        p.tracking_code,
+        p.status,
+        p.step_name,
+        p.last_event,
+      ].some((value) => String(value || "").toLowerCase().includes(this._search)));
+    }
+    if (this._sort !== "default") {
+      items = [...items].sort((a, b) => {
+        if (this._sort === "eta") {
+          const av = a.eta ? Date.parse(a.eta) : Number.POSITIVE_INFINITY;
+          const bv = b.eta ? Date.parse(b.eta) : Number.POSITIVE_INFINITY;
+          return (Number.isNaN(av) ? Number.POSITIVE_INFINITY : av) - (Number.isNaN(bv) ? Number.POSITIVE_INFINITY : bv);
+        }
+        const key = this._sort === "carrier" ? "carrier" : "name";
+        return String(a[key] || "").localeCompare(String(b[key] || ""));
+      });
+    }
     list.innerHTML = items.length
       ? items.map((p) => this._parcel(p, pinByParcel[p.id])).join("")
       : `<div class="empty"><ha-icon icon="mdi:package-variant"></ha-icon><div>${
+          this._search ? "No parcels match your search." :
           this._tab === "recent" ? "No recent parcels." : "Nothing on the way."
         }</div></div>`;
   }
@@ -372,6 +420,16 @@ const STYLE = `
   .count { font-size: 0.875rem; color: var(--secondary-text-color); }
   .map { margin: 0 16px 8px; border-radius: var(--ha-card-border-radius, 12px); overflow: hidden; }
   .map > * { --ha-card-box-shadow: none; --ha-card-border-width: 0; }
+  .controls { display: flex; gap: 8px; padding: 4px 16px 8px; }
+  .search { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px;
+            height: 36px; border-radius: 18px; background: var(--secondary-background-color);
+            color: var(--secondary-text-color); padding: 0 10px; }
+  .search ha-icon { --mdc-icon-size: 18px; }
+  .search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent;
+                  color: var(--primary-text-color); font: inherit; }
+  .sort { max-width: 150px; border: 1px solid var(--divider-color); border-radius: 18px;
+          background: var(--card-background-color, #fff); color: var(--primary-text-color);
+          font: inherit; font-size: 0.875rem; padding: 0 8px; }
   .list { padding: 0 8px 8px; }
   .parcel { display: flex; gap: 12px; padding: 12px 8px; border-top: 1px solid var(--divider-color); }
   .parcel:first-child { border-top: 0; }

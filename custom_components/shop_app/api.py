@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import json
 import logging
-import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from http.cookies import SimpleCookie
@@ -19,8 +18,6 @@ from yarl import URL
 
 from .const import (
     BASE_URL,
-    CARRIERS_CACHE_SECONDS,
-    CARRIERS_URL,
     DEFAULT_USER_AGENT,
     DELIVERY_ADD_URL,
     DELIVERY_DATA_URL,
@@ -52,6 +49,18 @@ class ShopApiError(ShopError):
 
 class ShopUserError(ShopError):
     """shop.com refused the request (e.g. a tracking number it can't use)."""
+
+    def __init__(self, message: str, codes: list[str] | None = None) -> None:
+        super().__init__(message)
+        self.codes = codes or []
+
+
+class ShopTrackerExists(ShopUserError):
+    """The tracking number is already on the account (Shop's TRACKER_EXISTS)."""
+
+    def __init__(self, message: str, delivery_id: str | None) -> None:
+        super().__init__(message, ["TRACKER_EXISTS"])
+        self.delivery_id = delivery_id
 
 
 def match_carrier(
@@ -449,8 +458,6 @@ class ShopClient:
         """`session` must have its own CookieJar (it will hold Shop's cookies)."""
         self._session = session
         self._user_agent = user_agent or DEFAULT_USER_AGENT
-        self._carriers: list[dict[str, Any]] = []
-        self._carriers_at = 0.0
         cookies = parse_cookie_header(cookie_header)
         if not cookies:
             raise ShopAuthError("No cookies found in the pasted value")
@@ -471,7 +478,13 @@ class ShopClient:
         }
 
     async def _request(
-        self, method: str, url: str, *, referer: str, json_body: Any = None
+        self,
+        method: str,
+        url: str,
+        *,
+        referer: str,
+        json_body: Any = None,
+        pass_statuses: tuple[int, ...] = (),
     ) -> aiohttp.ClientResponse:
         try:
             resp = await self._session.request(
@@ -487,7 +500,7 @@ class ShopClient:
         if resp.status in (401, 403) or 300 <= resp.status < 400:
             resp.release()
             raise ShopAuthError(f"shop.com rejected the session (HTTP {resp.status})")
-        if resp.status >= 400:
+        if resp.status >= 400 and resp.status not in pass_statuses:
             resp.release()
             raise ShopApiError(f"shop.com returned HTTP {resp.status} for {url}")
         return resp
@@ -554,9 +567,15 @@ class ShopClient:
                 return delivery
         return None
 
-    async def _post_json(self, url: str, body: dict[str, Any]) -> dict[str, Any]:
+    async def _post_json(
+        self, url: str, body: dict[str, Any], *, pass_statuses: tuple[int, ...] = ()
+    ) -> dict[str, Any]:
         resp = await self._request(
-            "POST", url, referer=f"{BASE_URL}/orders", json_body=body
+            "POST",
+            url,
+            referer=f"{BASE_URL}/orders",
+            json_body=body,
+            pass_statuses=pass_statuses,
         )
         try:
             data = await resp.json(content_type=None)
@@ -568,38 +587,44 @@ class ShopClient:
             raise ShopAuthError("Session expired")
         return data
 
-    async def async_carriers(self) -> list[dict[str, Any]]:
-        """Shop's carrier list: ``id``, ``name``, ``requiresPostalCodeForTracking``…"""
-        if self._carriers and time.monotonic() - self._carriers_at < CARRIERS_CACHE_SECONDS:
-            return self._carriers
-        data = await self._post_json(CARRIERS_URL, {})
-        if data.get("error"):
-            raise ShopApiError(f"Carriers endpoint error: {data['error']}")
-        carriers = [
-            c for c in (data.get("carriers") or []) if isinstance(c, dict) and c.get("id")
-        ]
-        if not carriers:
-            raise ShopApiError("Shop returned no carriers")
-        self._carriers, self._carriers_at = carriers, time.monotonic()
-        return carriers
-
     async def async_add_delivery(
-        self, tracking_code: str, carrier_id: str, name: str
+        self,
+        tracking_code: str,
+        carrier_id: str,
+        name: str,
+        postal_code: str | None = None,
     ) -> str | None:
         """Add a parcel to the account, like shop.com's "Add order manually".
 
-        Returns the new delivery id.
+        Returns the new delivery id. Shop answers a refusal with HTTP 422 and
+        its reasons in ``userErrors``, so that status is read, not raised.
         """
+        body: dict[str, Any] = {
+            "trackingCode": tracking_code,
+            "carrier": carrier_id,
+            "name": name,
+        }
+        if postal_code:
+            body["postalCode"] = postal_code
         data = await self._post_json(
-            DELIVERY_ADD_URL,
-            {"trackingCode": tracking_code, "carrier": carrier_id, "name": name},
+            DELIVERY_ADD_URL, body, pass_statuses=(422,)
         )
-        errors = [
-            str(e.get("message") or e) if isinstance(e, dict) else str(e)
-            for e in (data.get("userErrors") or [])
-        ]
-        if errors:
-            raise ShopUserError("; ".join(errors))
+        user_errors = [e for e in (data.get("userErrors") or []) if e]
+        if user_errors:
+            codes = [
+                str(e.get("code"))
+                for e in user_errors
+                if isinstance(e, dict) and e.get("code")
+            ]
+            message = "; ".join(
+                str(e.get("message") or e.get("code") or e)
+                if isinstance(e, dict)
+                else str(e)
+                for e in user_errors
+            )
+            if "TRACKER_EXISTS" in codes:
+                raise ShopTrackerExists(message, data.get("deliveryId"))
+            raise ShopUserError(message, codes)
         if data.get("error"):
             raise ShopApiError(f"Add delivery error: {data['error']}")
         return data.get("deliveryId")

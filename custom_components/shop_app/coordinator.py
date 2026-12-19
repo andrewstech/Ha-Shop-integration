@@ -52,6 +52,8 @@ class ShopCoordinator(DataUpdateCoordinator[ShopData]):
         )
         self.client = client
         self.last_success: datetime | None = None
+        self._previous_parcels: dict[str, tuple[str | None, str | None, tuple[str, ...]]] = {}
+        self._has_polled = False
         # The approximate-locations setting the last update ran with.
         self.approximate_used: bool | None = None
 
@@ -68,6 +70,7 @@ class ShopCoordinator(DataUpdateCoordinator[ShopData]):
         self.approximate_used = self.approximate_locations
         if self.approximate_used:
             await self._async_approximate_locations(data)
+        self._fire_parcel_events(data)
         return data
 
     @property
@@ -76,6 +79,50 @@ class ShopCoordinator(DataUpdateCoordinator[ShopData]):
         return self.config_entry.options.get(
             CONF_APPROXIMATE_LOCATIONS, DEFAULT_APPROXIMATE_LOCATIONS
         )
+
+    def _fire_parcel_events(self, data: ShopData) -> None:
+        """Fire account-scoped events when a parcel changes state."""
+        parcels = {parcel.id: parcel for parcel in [*data.active, *data.recent]}
+        for parcel_id, parcel in parcels.items():
+            previous = self._previous_parcels.get(parcel_id)
+            if not self._has_polled:
+                continue
+            if previous is None:
+                self.hass.bus.async_fire(
+                    f"{DOMAIN}_parcel_added",
+                    {
+                        "config_entry_id": self.config_entry.entry_id,
+                        "account": self.config_entry.title,
+                        "parcel": parcel.as_dict(),
+                    },
+                )
+                continue
+
+            old_status, old_step, old_exceptions = previous
+            new_exceptions = tuple(parcel.exceptions)
+            payload = {
+                "config_entry_id": self.config_entry.entry_id,
+                "account": self.config_entry.title,
+                "previous_status": old_status,
+                "previous_step": old_step,
+                "parcel": parcel.as_dict(),
+            }
+            if old_status != parcel.status or old_step != parcel.step:
+                self.hass.bus.async_fire(f"{DOMAIN}_parcel_status_changed", payload)
+            if old_status != "DELIVERED" and parcel.status == "DELIVERED":
+                self.hass.bus.async_fire(f"{DOMAIN}_parcel_delivered", payload)
+            if old_step != "OUT_FOR_DELIVERY" and parcel.step == "OUT_FOR_DELIVERY":
+                self.hass.bus.async_fire(
+                    f"{DOMAIN}_parcel_out_for_delivery", payload
+                )
+            if set(old_exceptions) != set(new_exceptions) and new_exceptions:
+                self.hass.bus.async_fire(f"{DOMAIN}_parcel_problem", payload)
+
+        self._previous_parcels = {
+            parcel_id: (parcel.status, parcel.step, tuple(parcel.exceptions))
+            for parcel_id, parcel in parcels.items()
+        }
+        self._has_polled = True
 
     async def _async_approximate_locations(self, data: ShopData) -> None:
         """Pin parcels with no coordinates at the place their tracking names.
